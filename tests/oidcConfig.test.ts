@@ -21,6 +21,7 @@ const OIDC_VARS = [
   'OIDC_CLIENT_SECRET',
   'OIDC_SCOPES',
   'OIDC_PROVIDER_NAME',
+  'OIDC_TRUST_EMAIL',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
   'MICROSOFT_CLIENT_ID',
@@ -68,6 +69,7 @@ describe('loadOidcConfig', () => {
       clientSecret: 'secret-xyz',
       scopes: ['openid', 'email', 'profile'],
       providerName: 'SSO',
+      trustEmail: false,
     })
   })
 
@@ -90,6 +92,13 @@ describe('loadOidcConfig', () => {
     stubEnv('OIDC_PROVIDER_NAME', 'Zitadel')
 
     expect(loadOidcConfig()?.providerName).toBe('Zitadel')
+  })
+
+  it('trusts the IdP emails only when OIDC_TRUST_EMAIL is set', () => {
+    setRequiredOidcEnv()
+    stubEnv('OIDC_TRUST_EMAIL', 'true')
+
+    expect(loadOidcConfig()?.trustEmail).toBe(true)
   })
 })
 

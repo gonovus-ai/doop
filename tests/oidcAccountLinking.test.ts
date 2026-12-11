@@ -95,6 +95,8 @@ let restricted: Server
    with REQUIRE_EMAIL_VERIFICATION at its default: a password account cannot
    sign in until its address is verified — the production shape */
 let verifying: Server
+/* OIDC_TRUST_EMAIL: an org-controlled IdP that never marks emails verified */
+let trusting: Server
 
 beforeAll(async () => {
   idp = await startFakeIdp(codeToClaims)
@@ -104,10 +106,11 @@ beforeAll(async () => {
     OIDC_CLIENT_ID: 'test-client',
     OIDC_CLIENT_SECRET: 'test-secret',
   }
-  ;[server, restricted, verifying] = await Promise.all([
+  ;[server, restricted, verifying, trusting] = await Promise.all([
     startServer(oidcEnv),
     startServer({ ...oidcEnv, SIGNUP_EMAIL_DOMAINS: 'jointhetroops.com' }),
     startServer({ ...oidcEnv, SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', REQUIRE_EMAIL_VERIFICATION: 'true' }),
+    startServer({ ...oidcEnv, OIDC_TRUST_EMAIL: 'true' }),
   ])
 }, 70_000)
 
@@ -116,6 +119,7 @@ afterAll(() => {
   server?.stop()
   restricted?.stop()
   verifying?.stop()
+  trusting?.stop()
 })
 
 async function driveSsoCallback(client: Client, code: string): Promise<Response> {
@@ -242,5 +246,46 @@ describe('SIGNUP_EMAIL_DOMAINS on the OAuth path', () => {
     expect(callback.status).toBe(302)
     expect(new URL(callback.headers.get('location') ?? '', 'http://x').searchParams.get('error')).toBeNull()
     expect((await (await client.get('/api/me')).json()).email).toBe('frank@jointhetroops.com')
+  })
+})
+
+describe('OIDC_TRUST_EMAIL', () => {
+  it('refuses to link an existing password account when the IdP sends email_verified=false and is not trusted', async () => {
+    const client = new Client(server)
+    await client.signUp('gina@test.dev', 'Gina')
+    codeToClaims.set('code-gina', { sub: 'oidc-sub-gina', email: 'gina@test.dev', email_verified: false, name: 'Gina' })
+
+    const callback = await driveSsoCallback(new Client(server), 'code-gina')
+
+    expect(callback.status).toBe(302)
+    expect(new URL(callback.headers.get('location') ?? '', 'http://x').searchParams.get('error')).toBe(
+      'account_not_linked',
+    )
+  })
+
+  it('links an existing password account when the trusted IdP sends email_verified=false', async () => {
+    const client = new Client(trusting)
+    await client.signUp('hank@test.dev', 'Hank')
+    const before = await (await client.get('/api/me')).json()
+    codeToClaims.set('code-hank', { sub: 'oidc-sub-hank', email: 'hank@test.dev', email_verified: false, name: 'Hank' })
+
+    const sso = new Client(trusting)
+    const callback = await driveSsoCallback(sso, 'code-hank')
+
+    expect(callback.status).toBe(302)
+    expect(new URL(callback.headers.get('location') ?? '', 'http://x').searchParams.get('error')).toBeNull()
+    const after = await (await sso.get('/api/me')).json()
+    expect(after.id).toBe(before.id)
+  })
+
+  it('creates a new account via the trusted IdP when email_verified is absent', async () => {
+    const client = new Client(trusting)
+    codeToClaims.set('code-ivy', { sub: 'oidc-sub-ivy', email: 'ivy@test.dev', name: 'Ivy' })
+
+    const callback = await driveSsoCallback(client, 'code-ivy')
+
+    expect(callback.status).toBe(302)
+    expect(new URL(callback.headers.get('location') ?? '', 'http://x').searchParams.get('error')).toBeNull()
+    expect((await (await client.get('/api/me')).json()).email).toBe('ivy@test.dev')
   })
 })

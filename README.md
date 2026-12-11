@@ -626,7 +626,11 @@ to boot rather than run with SSO half-configured. `OIDC_SCOPES` (default
 button — e.g. `Zitadel`) are optional. Signing in via SSO links to an existing
 email/password account when the emails match and the provider marks the email
 verified, and this works even on an instance with no SMTP configured, where a
-local account could otherwise never verify on its own. SSO alone never grants
+local account could otherwise never verify on its own. If the provider never marks
+emails verified (Authentik's stock email scope sends `email_verified: false`) but
+only hands out addresses your organisation controls, set `OIDC_TRUST_EMAIL=true`
+to treat its emails as verified; never enable it for a provider where anyone can
+register an arbitrary address. SSO alone never grants
 the admin role, even for an address listed in `ADMIN_EMAILS` — an IdP is not
 trusted as an admin-promotion source, only as an email-ownership check;
 promotion still requires the normal `ADMIN_EMAILS` path (verified signup, or
