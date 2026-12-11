@@ -111,6 +111,7 @@ interface OidcConfig {
   clientSecret: string
   scopes: string[]
   providerName: string
+  trustEmail: boolean
 }
 
 /**
@@ -121,7 +122,7 @@ interface OidcConfig {
  * running with SSO half-on.
  */
 export function loadOidcConfig(): OidcConfig | null {
-  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_SCOPES, OIDC_PROVIDER_NAME } = env
+  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_SCOPES, OIDC_PROVIDER_NAME, OIDC_TRUST_EMAIL } = env
   const setCount = [OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET].filter(Boolean).length
   if (setCount === 0) return null
   if (setCount < 3) {
@@ -133,6 +134,7 @@ export function loadOidcConfig(): OidcConfig | null {
     clientSecret: OIDC_CLIENT_SECRET!,
     scopes: (OIDC_SCOPES || 'openid email profile').split(/[,\s]+/).filter(Boolean),
     providerName: OIDC_PROVIDER_NAME || 'SSO',
+    trustEmail: OIDC_TRUST_EMAIL,
   }
 }
 
@@ -336,6 +338,29 @@ async function linkVerifiedProviderEmail(profile: {
     }
   }
   return {}
+}
+
+/**
+ * OIDC_TRUST_EMAIL: the operator vouches that every address this IdP hands
+ * out belongs to the person signing in - an organisation directory (e.g.
+ * Authentik fed only by the company's Entra ID), not a public IdP where
+ * anyone can register an arbitrary address. Such IdPs often send
+ * email_verified=false (Authentik's stock email scope always does), which
+ * would leave every existing password account unlinkable. Here the claim is
+ * replaced by the operator's trust: the profile is treated as verified both
+ * for linkVerifiedProviderEmail and for better-auth's own linking gate
+ * (mapProfileToUser's result overrides the raw userInfo). Everything else
+ * is unchanged - the local-row verification and pre-account-takeover
+ * handling in linkVerifiedProviderEmail still apply, and SSO is still not
+ * an admin-promotion source.
+ */
+async function trustProviderEmail(profile: {
+  email?: unknown
+  email_verified?: unknown
+  verified_primary_email?: unknown
+}): Promise<{ emailVerified: true }> {
+  await linkVerifiedProviderEmail({ ...profile, email_verified: true })
+  return { emailVerified: true }
 }
 
 /**
@@ -569,7 +594,7 @@ function buildAuth() {
                   discoveryUrl: `${oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`,
                   scopes: oidc.scopes,
                   pkce: true,
-                  mapProfileToUser: linkVerifiedProviderEmail,
+                  mapProfileToUser: oidc.trustEmail ? trustProviderEmail : linkVerifiedProviderEmail,
                 },
               ],
             }),

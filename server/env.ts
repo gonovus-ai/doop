@@ -133,6 +133,7 @@ const schema = {
   OIDC_CLIENT_SECRET: str({ default: undefined }),
   OIDC_SCOPES: str({ default: undefined }),
   OIDC_PROVIDER_NAME: str({ default: undefined }),
+  OIDC_TRUST_EMAIL: bool({ default: false }),
   GOOGLE_CLIENT_ID: str({ default: undefined }),
   GOOGLE_CLIENT_SECRET: str({ default: undefined }),
   MICROSOFT_CLIENT_ID: str({ default: undefined }),
